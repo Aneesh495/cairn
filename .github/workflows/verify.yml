@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-14]
+        os: [ubuntu-24.04, macos-15]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
@@ -29,12 +29,12 @@ jobs:
           python-version: '3.12'
       - name: Install checksum-pinned official compiler
         run: make bootstrap
-      - name: Execute checked suites and real-process acceptance
+      - name: Generate and validate acceptance evidence for this checkout
         env:
           CAIRN_OFFLINE: '1'
-        run: make verify
-      - name: Validate and independently replay the saved source-bound receipt
-        run: make verify-evidence replay-evidence
+        run: make acceptance
+      - name: Independently replay the newly generated source-bound receipt
+        run: make replay-evidence
       - name: Run the complete operator walkthrough
         run: |
           mkdir -p .runtime
@@ -45,6 +45,7 @@ jobs:
           name: evidence-${{ matrix.os }}
           path: |
             build/evidence/
+            evidence/local/
             .runtime/ci-demo/result.json
             .runtime/ci-demo/report.html
           retention-days: 14
