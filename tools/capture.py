@@ -12,4 +12,6 @@ with path.open('wb') as output:
         output.flush()
         sys.stdout.buffer.write(line)
         sys.stdout.buffer.flush()
-    raise SystemExit(process.wait())
+    status = process.wait()
+    # subprocess uses a negative signal number; the shell expects 128 + signal.
+    raise SystemExit(128 - status if status < 0 else status)
