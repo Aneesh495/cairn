@@ -71,8 +71,13 @@ proc statsJson(stats: BackupStats): JsonNode =
     "distinct_data_objects": stats.uniqueObjects, "data_packets_written": stats.packetsWritten,
     "data_packets_reused": stats.packetsReused, "data_packet_bytes_written": stats.physicalBytesWritten}
 
+proc asksForHelp(argv: seq[string]): bool =
+  for arg in argv:
+    if arg == "--": break
+    if arg == "--help": return true
+
 proc execute*(argv: seq[string]): int =
-  if argv.len == 0 or argv[0] in ["help", "--help", "-h"] or "--help" in argv:
+  if argv.len == 0 or argv[0] in ["help", "--help", "-h"] or asksForHelp(argv):
     stdout.write(Usage)
     return 0
   if argv == @["--version"] or argv == @["version"]:
