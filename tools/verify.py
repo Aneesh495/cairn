@@ -111,6 +111,7 @@ def command_surface(root, source, repo):
     check = invoke('check', repo, 'first')
     need(check['file_digests_verified'], 'deep check must hash complete files')
     need(invoke('find', repo, 'first', '**/*.bin'), 'path search')
+    need(invoke('find', repo, 'first', '--', '--help') == [], 'literal find operand after --')
     invoke('history', repo, 'a.bin')
     stats = invoke('stats', repo)
     need(stats['logical_to_distinct_ratio'] > 1.5, 'deduplicated logical byte accounting')
