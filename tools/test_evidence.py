@@ -7,8 +7,24 @@ import shutil
 import tarfile
 import tempfile
 import unittest
-from evidence import ROOT, verify, unpacked
+from evidence import ROOT, packed, verify, unpacked
 from source_state import source_manifest, sha
+
+
+class EvidencePackingTests(unittest.TestCase):
+    def test_identical_evidence_is_not_bound_to_destination_name_or_clock(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = pathlib.Path(temporary)
+            raw = root/'raw'
+            raw.mkdir()
+            (raw/'step.stdout').write_bytes(b'example output\n')
+            first, second = root/'first.tar.gz', root/'second.tar.gz'
+            packed(raw, first)
+            packed(raw, second)
+            data = first.read_bytes()
+            self.assertEqual(data, second.read_bytes())
+            self.assertEqual(int.from_bytes(data[4:8], 'little'), 0)
+            self.assertEqual(unpacked(first), {'step.stdout': b'example output\n'})
 
 
 class EvidenceRejectionTests(unittest.TestCase):
