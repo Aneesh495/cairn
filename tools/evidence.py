@@ -2,6 +2,7 @@
 """Freeze, verify, or independently replay source-bound local acceptance evidence."""
 from __future__ import annotations
 import argparse
+import gzip
 import json
 import pathlib
 import re
@@ -22,15 +23,18 @@ def need(condition, message):
 
 
 def packed(directory, destination):
-    with tarfile.open(destination, 'w:gz') as tar:
-        for path in sorted(directory.iterdir()):
-            need(path.is_file() and not path.is_symlink(), 'unexpected raw evidence entry')
-            info = tar.gettarinfo(str(path), arcname=path.name)
-            info.uid = info.gid = 0
-            info.uname = info.gname = ''
-            info.mtime = 0
-            with path.open('rb') as stream:
-                tar.addfile(info, stream)
+    # The outer gzip header must be deterministic as well as the tar entries.
+    with open(destination, 'wb') as output:
+        with gzip.GzipFile(filename='', mode='wb', fileobj=output, mtime=0) as compressed:
+            with tarfile.open(fileobj=compressed, mode='w') as tar:
+                for path in sorted(directory.iterdir()):
+                    need(path.is_file() and not path.is_symlink(), 'unexpected raw evidence entry')
+                    info = tar.gettarinfo(str(path), arcname=path.name)
+                    info.uid = info.gid = 0
+                    info.uname = info.gname = ''
+                    info.mtime = 0
+                    with path.open('rb') as stream:
+                        tar.addfile(info, stream)
 
 
 def unpacked(path):
