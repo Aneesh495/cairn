@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise the real capture command with disposable output."""
 import pathlib
+import select
 import subprocess
 import sys
 import tempfile
@@ -37,6 +38,40 @@ class CaptureTests(unittest.TestCase):
             self.assertEqual(result.returncode, 4)
             self.assertEqual(result.stdout, b"new\nfailure\n")
             self.assertEqual(receipt.read_bytes(), result.stdout)
+
+
+    def test_partial_line_reaches_console_and_receipt_before_child_exits(self):
+        with tempfile.TemporaryDirectory() as root:
+            receipt = pathlib.Path(root) / "receipt.log"
+            script = (
+                "import pathlib, sys, time; "
+                "stop = pathlib.Path(sys.argv[1]); "
+                "sys.stdout.buffer.write(b'working...'); sys.stdout.buffer.flush(); "
+                "exec('while not stop.exists(): time.sleep(0.01)'); print('done')"
+            )
+            stop = pathlib.Path(root) / "stop"
+            with subprocess.Popen(
+                [sys.executable, str(CAPTURE), str(receipt), sys.executable, "-c", script, str(stop)],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            ) as process:
+                try:
+                    readable, _, _ = select.select([process.stdout], [], [], 2)
+                    self.assertTrue(readable, "partial progress was buffered until newline or exit")
+                    prefix = process.stdout.read(len(b"working..."))
+                    self.assertEqual(prefix, b"working...")
+                    self.assertEqual(receipt.read_bytes(), prefix)
+                finally:
+                    stop.touch()
+                    try:
+                        remainder, errors = process.communicate(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+                        process.communicate()
+                        raise
+                self.assertEqual(process.returncode, 0, errors)
+                self.assertEqual(receipt.read_bytes(), prefix + remainder)
+                self.assertEqual(prefix + remainder, b"working...done\n")
 
 
 if __name__ == "__main__":

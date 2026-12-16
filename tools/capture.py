@@ -11,12 +11,12 @@ with path.open('ab') as output:
     process = subprocess.Popen(sys.argv[2:], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     output.truncate(0)
     mirror = True
-    for line in process.stdout:
-        output.write(line)
+    for chunk in iter(lambda: process.stdout.read1(65536), b''):
+        output.write(chunk)
         output.flush()
         if mirror:
             try:
-                sys.stdout.buffer.write(line)
+                sys.stdout.buffer.write(chunk)
                 sys.stdout.buffer.flush()
             except BrokenPipeError:
                 # The console mirror may close early; still record every byte
