@@ -7,7 +7,7 @@ import shutil
 import tarfile
 import tempfile
 import unittest
-from evidence import ROOT, packed, verify, unpacked
+from evidence import ROOT, REQUIRED, freeze, packed, verify, unpacked
 from source_state import source_manifest, sha
 
 
@@ -25,6 +25,33 @@ class EvidencePackingTests(unittest.TestCase):
             self.assertEqual(data, second.read_bytes())
             self.assertEqual(int.from_bytes(data[4:8], 'little'), 0)
             self.assertEqual(unpacked(first), {'step.stdout': b'example output\n'})
+
+
+class EvidenceFreezeTests(unittest.TestCase):
+    def test_rejected_freeze_preserves_the_prior_receipt(self):
+        for missing_member in (True, False):
+            with self.subTest(missing_member=missing_member):
+                with tempfile.TemporaryDirectory() as temporary:
+                    root = pathlib.Path(temporary)
+                    built = root/'build'/'evidence'
+                    saved = root/'evidence'/'local'
+                    built.mkdir(parents=True)
+                    saved.mkdir(parents=True)
+                    (root/'source.txt').write_text('unchanged source')
+                    (saved/'acceptance.json').write_bytes(b'prior report')
+                    (saved/'binding.json').write_bytes(b'prior binding')
+                    before = {p.name: p.read_bytes() for p in saved.iterdir()}
+                    (built/'source-manifest.json').write_text(json.dumps(source_manifest(root)))
+                    (built/'acceptance.json').write_text(json.dumps({'status': 'failed'}))
+                    if not missing_member:
+                        for name in set(REQUIRED) - {'source-manifest.json', 'acceptance.json'}:
+                            (built/name).write_bytes(b'candidate')
+                        (built/'commands').mkdir()
+                        (built/'oracles').mkdir()
+                    expected = 'missing acceptance artifact' if missing_member else 'acceptance status is not passed'
+                    with self.assertRaisesRegex(ValueError, expected):
+                        freeze(root)
+                    self.assertEqual({p.name: p.read_bytes() for p in saved.iterdir()}, before)
 
 
 class EvidenceRejectionTests(unittest.TestCase):

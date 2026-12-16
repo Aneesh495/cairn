@@ -53,21 +53,30 @@ def freeze(root=ROOT):
     need(not (built/'failure.json').exists(), 'the last acceptance run failed')
     expected = json.loads((built/'source-manifest.json').read_text())
     need(expected == source_manifest(root), 'source changed since acceptance; run make verify again')
-    destination = root / 'evidence' / 'local'
-    destination.mkdir(parents=True, exist_ok=True)
-    for name in REQUIRED:
-        need((built/name).is_file(), 'missing acceptance artifact: '+name)
-        shutil.copyfile(built/name, destination/name)
-    packed(built/'commands', destination/'commands.tar.gz')
-    packed(built/'oracles', destination/'oracles.tar.gz')
-    hashes = {path.name:sha(path.read_bytes()) for path in sorted(destination.iterdir())
-              if path.is_file() and path.name != 'binding.json'}
-    (destination/'binding.json').write_text(json.dumps({'version':1,'files':hashes},indent=2,sort_keys=True))
-    return verify(root)
+    parent = root/'evidence'
+    parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix='.freeze-', dir=parent) as temporary:
+        staged = pathlib.Path(temporary)
+        for name in REQUIRED:
+            need((built/name).is_file(), 'missing acceptance artifact: '+name)
+            shutil.copyfile(built/name, staged/name)
+        packed(built/'commands', staged/'commands.tar.gz')
+        packed(built/'oracles', staged/'oracles.tar.gz')
+        hashes = {path.name:sha(path.read_bytes()) for path in sorted(staged.iterdir())}
+        (staged/'binding.json').write_text(json.dumps({'version':1,'files':hashes},indent=2,sort_keys=True))
+        result = _verify_at(root, staged)
+        destination = parent/'local'
+        destination.mkdir(exist_ok=True)
+        for name in (*hashes, 'binding.json'):
+            (staged/name).replace(destination/name)
+        return result
 
 
 def verify(root=ROOT):
-    destination = root / 'evidence' / 'local'
+    return _verify_at(root, root/'evidence'/'local')
+
+
+def _verify_at(root, destination):
     binding = json.loads((destination/'binding.json').read_text())
     need(binding['version']==1, 'unsupported evidence binding')
     need(set(binding['files'])==set(REQUIRED)|{'commands.tar.gz','oracles.tar.gz'}, 'evidence artifact set mismatch')
