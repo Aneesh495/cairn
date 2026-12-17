@@ -40,6 +40,21 @@ class CaptureTests(unittest.TestCase):
             self.assertEqual(receipt.read_bytes(), result.stdout)
 
 
+    @unittest.skipUnless(pathlib.Path("/dev/full").exists(), "requires /dev/full")
+    def test_unwritable_console_does_not_cut_off_evidence_or_replace_child_status(self):
+        with tempfile.TemporaryDirectory() as root, open("/dev/full", "wb") as console:
+            receipt = pathlib.Path(root) / "receipt.log"
+            # Exceed one read chunk so a mirror failure can interrupt capture.
+            payload = b"x" * 131072
+            result = subprocess.run(
+                [sys.executable, str(CAPTURE), str(receipt), sys.executable, "-c",
+                 "import sys; sys.stdout.buffer.write(b'x' * 131072); sys.exit(4)"],
+                stdout=console, stderr=subprocess.PIPE, timeout=5,
+            )
+            self.assertEqual(result.returncode, 4, result.stderr)
+            self.assertEqual(receipt.read_bytes(), payload)
+
+
     def test_partial_line_reaches_console_and_receipt_before_child_exits(self):
         with tempfile.TemporaryDirectory() as root:
             receipt = pathlib.Path(root) / "receipt.log"

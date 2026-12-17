@@ -18,8 +18,8 @@ with path.open('ab') as output:
             try:
                 sys.stdout.buffer.write(chunk)
                 sys.stdout.buffer.flush()
-            except BrokenPipeError:
-                # The console mirror may close early; still record every byte
+            except OSError:
+                # The console mirror may close or fail independently. Record every byte
                 # and use the test process's own status. Redirect the descriptor
                 # so Python's final flush cannot replace the intended status.
                 with open(os.devnull, 'wb') as sink:
