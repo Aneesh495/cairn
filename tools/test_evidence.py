@@ -27,6 +27,23 @@ class EvidencePackingTests(unittest.TestCase):
             self.assertEqual(unpacked(first), {'step.stdout': b'example output\n'})
 
 
+    def test_raw_evidence_bundle_is_independent_of_input_file_mode(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = pathlib.Path(temporary)
+            raw = root / "raw"
+            raw.mkdir()
+            member = raw / "step.stdout"
+            member.write_bytes(b"same content\n")
+            first, second = root / "first.tar.gz", root / "second.tar.gz"
+            member.chmod(0o600)
+            packed(raw, first)
+            member.chmod(0o644)
+            packed(raw, second)
+            self.assertEqual(first.read_bytes(), second.read_bytes())
+            with tarfile.open(first) as archive:
+                self.assertEqual(archive.getmember("step.stdout").mode, 0o644)
+
+
 class EvidenceFreezeTests(unittest.TestCase):
     def test_rejected_freeze_preserves_the_prior_receipt(self):
         for missing_member in (True, False):
