@@ -33,6 +33,7 @@ def packed(directory, destination):
                     info.uid = info.gid = 0
                     info.uname = info.gname = ''
                     info.mtime = 0
+                    info.mode = 0o644
                     with path.open('rb') as stream:
                         tar.addfile(info, stream)
 
