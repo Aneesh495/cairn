@@ -22,8 +22,21 @@ class CaptureTests(unittest.TestCase):
                 capture_output=True,
                 timeout=5,
             )
-            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(result.returncode, 127, result.stderr)
+            self.assertIn(b"cannot start capture command", result.stderr)
+            self.assertNotIn(b"Traceback", result.stderr)
             self.assertEqual(receipt.read_bytes(), b"prior captured output\n")
+
+    def test_missing_command_does_not_create_an_empty_receipt(self):
+        with tempfile.TemporaryDirectory() as root:
+            receipt = pathlib.Path(root) / "receipt.log"
+            result = subprocess.run(
+                [sys.executable, str(CAPTURE), str(receipt)], capture_output=True, timeout=5,
+            )
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertIn(b"usage:", result.stderr)
+            self.assertNotIn(b"Traceback", result.stderr)
+            self.assertFalse(receipt.exists())
 
     def test_launched_child_replaces_old_receipt_and_keeps_its_status(self):
         with tempfile.TemporaryDirectory() as root:
