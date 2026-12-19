@@ -4,11 +4,20 @@ import os
 import pathlib
 import subprocess
 import sys
+
+if len(sys.argv) < 3:
+    print("usage: capture.py RECEIPT COMMAND [ARG ...]", file=sys.stderr)
+    raise SystemExit(2)
+
 path = pathlib.Path(sys.argv[1])
 path.parent.mkdir(parents=True, exist_ok=True)
 # Open without truncating: a failed launch must leave the prior receipt intact.
 with path.open('ab') as output:
-    process = subprocess.Popen(sys.argv[2:], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    try:
+        process = subprocess.Popen(sys.argv[2:], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    except OSError as error:
+        print(f"cannot start capture command: {error}", file=sys.stderr)
+        raise SystemExit(127 if isinstance(error, FileNotFoundError) else 126) from None
     output.truncate(0)
     mirror = True
     for chunk in iter(lambda: process.stdout.read1(65536), b''):
