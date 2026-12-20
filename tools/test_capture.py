@@ -27,6 +27,18 @@ class CaptureTests(unittest.TestCase):
             self.assertNotIn(b"Traceback", result.stderr)
             self.assertEqual(receipt.read_bytes(), b"prior captured output\n")
 
+    def test_spawn_failure_leaves_missing_receipt_absent(self):
+        with tempfile.TemporaryDirectory() as root:
+            directory = pathlib.Path(root)
+            receipt = directory / "receipt.log"
+            result = subprocess.run(
+                [sys.executable, str(CAPTURE), str(receipt), str(directory / "missing-runner")],
+                capture_output=True,
+                timeout=5,
+            )
+            self.assertEqual(result.returncode, 127, result.stderr)
+            self.assertFalse(receipt.exists(), "a failed spawn is not a captured test result")
+
     def test_missing_command_does_not_create_an_empty_receipt(self):
         with tempfile.TemporaryDirectory() as root:
             receipt = pathlib.Path(root) / "receipt.log"
