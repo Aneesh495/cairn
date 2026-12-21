@@ -10,16 +10,20 @@ if len(sys.argv) < 3:
     raise SystemExit(2)
 
 path = pathlib.Path(sys.argv[1])
-path.parent.mkdir(parents=True, exist_ok=True)
 # Open without truncating: a failed launch must leave the prior receipt intact.
 # Track whether this invocation created the receipt so it cannot leave a false
 # empty result when there was no previous capture.
 created = False
 try:
-    output = path.open('xb')
-    created = True
-except FileExistsError:
-    output = path.open('ab')
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        output = path.open('xb')
+        created = True
+    except FileExistsError:
+        output = path.open('ab')
+except OSError as error:
+    print(f"cannot open capture receipt: {error}", file=sys.stderr)
+    raise SystemExit(1) from None
 with output:
     try:
         process = subprocess.Popen(sys.argv[2:], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
