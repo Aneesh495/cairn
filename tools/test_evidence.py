@@ -4,11 +4,29 @@ import io
 import json
 import pathlib
 import shutil
+import subprocess
+import sys
 import tarfile
 import tempfile
 import unittest
 from evidence import ROOT, REQUIRED, freeze, packed, verify, unpacked
 from source_state import source_manifest, sha
+
+
+class EvidenceCliTests(unittest.TestCase):
+    def test_missing_receipt_gets_a_short_diagnostic(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = pathlib.Path(temporary)
+            shutil.copytree(ROOT / "tools", root / "tools")
+            result = subprocess.run(
+                [sys.executable, str(root / "tools" / "evidence.py"), "verify"],
+                capture_output=True, text=True, check=False,
+            )
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("cairn evidence verify failed:", result.stderr)
+        self.assertIn("binding.json", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertEqual(result.stdout, "")
 
 
 class EvidencePackingTests(unittest.TestCase):
