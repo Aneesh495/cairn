@@ -137,7 +137,11 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('mode',choices=['freeze','verify','replay'])
     args=parser.parse_args()
-    print(json.dumps({'freeze':freeze,'verify':verify,'replay':replay}[args.mode](),indent=2))
+    try:
+        result = {'freeze': freeze, 'verify': verify, 'replay': replay}[args.mode]()
+    except (OSError, ValueError) as error:
+        parser.exit(1, f"cairn evidence {args.mode} failed: {error}\n")
+    print(json.dumps(result, indent=2))
 
 
 if __name__=='__main__':
