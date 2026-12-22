@@ -2,6 +2,7 @@
 """Preserve test output without losing the child process's exit status."""
 import os
 import pathlib
+import stat
 import subprocess
 import sys
 
@@ -16,6 +17,11 @@ path = pathlib.Path(sys.argv[1])
 created = False
 try:
     path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        if not stat.S_ISREG(path.stat().st_mode):
+            raise OSError("receipt must be a regular file")
+    except FileNotFoundError:
+        pass
     try:
         output = path.open('xb')
         created = True

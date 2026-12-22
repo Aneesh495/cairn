@@ -31,6 +31,20 @@ class CaptureTests(unittest.TestCase):
                     self.assertFalse(sentinel.exists())
             self.assertEqual(blocked_parent.read_bytes(), b"keep")
 
+    @unittest.skipUnless(pathlib.Path("/dev/null").exists(), "requires /dev/null")
+    def test_capture_rejects_non_regular_receipt_before_launch(self):
+        with tempfile.TemporaryDirectory() as root:
+            sentinel = pathlib.Path(root) / "child-ran"
+            result = subprocess.run(
+                [sys.executable, str(CAPTURE), "/dev/null", sys.executable, "-c",
+                 "import pathlib, sys; pathlib.Path(sys.argv[1]).touch()", str(sentinel)],
+                capture_output=True, timeout=5,
+            )
+            self.assertEqual(result.returncode, 1)
+            self.assertIn(b"receipt must be a regular file", result.stderr)
+            self.assertNotIn(b"Traceback", result.stderr)
+            self.assertFalse(sentinel.exists())
+
     def test_spawn_failure_preserves_existing_evidence(self):
         with tempfile.TemporaryDirectory() as root:
             directory = pathlib.Path(root)
