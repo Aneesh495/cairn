@@ -124,10 +124,13 @@ def replay(root=ROOT):
     artifact = root/'evidence'/'local'/'fixture.tar.gz'
     with tempfile.TemporaryDirectory(prefix='cairn-evidence-replay-') as temporary:
         with tarfile.open(artifact) as tar:
+            seen = set()
             for member in tar.getmembers():
                 path = pathlib.PurePosixPath(member.name)
                 need(not path.is_absolute() and '..' not in path.parts and
                      (member.isfile() or member.isdir()), 'unsafe replay fixture member')
+                need(path not in seen, 'duplicate replay fixture member')
+                seen.add(path)
                 need(member.size<=64*1024*1024, 'oversized fixture member')
             tar.extractall(temporary, filter='data')
         return inspect_archive(pathlib.Path(temporary)/'archive', exhaustive=True)
