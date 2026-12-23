@@ -9,7 +9,8 @@ import sys
 import tarfile
 import tempfile
 import unittest
-from evidence import ROOT, REQUIRED, freeze, packed, verify, unpacked
+from unittest.mock import patch
+from evidence import ROOT, REQUIRED, freeze, packed, verify, unpacked, replay
 from source_state import source_manifest, sha
 
 
@@ -60,6 +61,42 @@ class EvidencePackingTests(unittest.TestCase):
             self.assertEqual(first.read_bytes(), second.read_bytes())
             with tarfile.open(first) as archive:
                 self.assertEqual(archive.getmember("step.stdout").mode, 0o644)
+
+
+class EvidenceReplayTests(unittest.TestCase):
+    def test_duplicate_fixture_paths_are_rejected_before_inspection(self):
+        for duplicate in ('archive/item', 'archive/./item'):
+            with self.subTest(duplicate=duplicate), tempfile.TemporaryDirectory() as tmp:
+                root = pathlib.Path(tmp)
+                saved = root / 'evidence' / 'local'
+                saved.mkdir(parents=True)
+                with tarfile.open(saved / 'fixture.tar.gz', 'w:gz') as tar:
+                    for name, data in [('archive/item', b'original'), (duplicate, b'overwrite')]:
+                        info = tarfile.TarInfo(name)
+                        info.size = len(data)
+                        tar.addfile(info, io.BytesIO(data))
+                # Bind validation is a separate stage; exercise the actual
+                # tar replay path without fabricating a passing source receipt.
+                with patch('evidence.verify'), patch('evidence.inspect_archive') as inspect:
+                    with self.assertRaisesRegex(ValueError, 'duplicate replay fixture member'):
+                        replay(root)
+                    inspect.assert_not_called()
+
+    def test_unique_fixture_paths_reach_inspection(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            saved = root / 'evidence' / 'local'
+            saved.mkdir(parents=True)
+            with tarfile.open(saved / 'fixture.tar.gz', 'w:gz') as tar:
+                info = tarfile.TarInfo('archive/item')
+                info.size = 3
+                tar.addfile(info, io.BytesIO(b'yes'))
+            def inspect(path, exhaustive):
+                self.assertTrue(exhaustive)
+                self.assertEqual((path / 'item').read_bytes(), b'yes')
+                return {'status': 'inspected'}
+            with patch('evidence.verify'), patch('evidence.inspect_archive', side_effect=inspect):
+                self.assertEqual(replay(root), {'status': 'inspected'})
 
 
 class EvidenceFreezeTests(unittest.TestCase):
