@@ -86,6 +86,21 @@ requests.
 
 ![Offline recovery inspection](docs/report-preview.jpg)
 
+The independent Python oracle reports the physical `.cap` packet reads it
+actually performed, separately from reconstructed logical bytes and distinct
+decoded objects:
+
+```sh
+python3 tools/oracle.py /mnt/archive
+```
+
+Its `media_load` section distinguishes packet count from bytes read per
+present volume, valid and corrupt packets, and missing volume indices.
+Maximum-to-mean ratios only include present media; no bytes or timing are
+invented for unavailable volumes. This measures the independent oracle's
+packet inspection, including corrupt bytes, not restore bandwidth or an
+optimal recovery plan.
+
 ## Recover from surviving media
 
 ```sh

@@ -26,6 +26,7 @@ campaign:
 
 verify: build test test-release campaign
 	python3 tools/test_capture.py
+	python3 tools/test_media_load.py
 	python3 tools/verify.py
 
 check: verify

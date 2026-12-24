@@ -229,21 +229,37 @@ def inspect_archive(root, restored=None, label=None, exhaustive=False):
     packets = defaultdict(dict)
     bad = []
     reference_copies = defaultdict(list)
+    # Inventory physical packet reads separately from reconstructed logical
+    # files and unique decoded objects. Invalid packets still consume I/O.
+    media = [dict(volume=i, present=False, packets_read=0, bytes_read=0,
+                  valid_packets=0, valid_bytes=0, invalid_packets=0, invalid_bytes=0)
+             for i in range(config['data_shards'] + config['parity_shards'])]
     for volume in sorted((root / 'volumes').iterdir()):
         if not volume.is_dir() or volume.is_symlink():
             continue
         metadata = json.loads((volume / 'volume.json').read_bytes())
         need(metadata['config'] == config, 'volume configuration')
         index = metadata['volume']
+        need(type(index) is int and 0 <= index < len(media), 'volume index')
+        row = media[index]
+        need(not row['present'], 'duplicate volume index')
+        row['present'] = True
         for path in sorted(volume.rglob('*.cap')):
             need(not path.is_symlink(), 'symlink packet')
+            raw = path.read_bytes()
+            row['packets_read'] += 1
+            row['bytes_read'] += len(raw)
             try:
-                packet = parse_packet(path.read_bytes())
+                packet = parse_packet(raw)
                 need(packet['index'] == index, 'packet volume placement')
                 need((packet['k'], packet['m']) == (config['data_shards'], config['parity_shards']), 'packet config geometry')
                 need(path.stem == packet['id'] and path.parent.name == packet['id'][:2], 'packet path identity')
                 packets[packet['id']][index] = packet
+                row['valid_packets'] += 1
+                row['valid_bytes'] += len(raw)
             except (ValueError, UnicodeError, struct.error) as error:
+                row['invalid_packets'] += 1
+                row['invalid_bytes'] += len(raw)
                 bad.append({'path': str(path.relative_to(root)), 'error': str(error)})
         for path in sorted((volume / 'refs').glob('*.json')):
             reference = decode_reference(path.read_bytes(), config['repository_id'])
@@ -308,9 +324,23 @@ def inspect_archive(root, restored=None, label=None, exhaustive=False):
         snapshots[name] = {'manifest_id': copies[0]['manifest_id'], 'files': len(files), 'reference_copies': len(copies)}
     if label is not None:
         need(label in snapshots, 'requested snapshot not found')
+    present = [row for row in media if row['present']]
+    def load_ratio(field):
+        total = sum(row[field] for row in present)
+        return max(row[field] for row in present) * len(present) / total if total else None
+    media_load = {
+        'scope': 'physical-cap-packet-bytes-read-by-independent-inspection',
+        'volumes': media,
+        'present_volumes': len(present),
+        'missing_volumes': [row['volume'] for row in media if not row['present']],
+        'total_packets_read': sum(row['packets_read'] for row in present),
+        'total_bytes_read': sum(row['bytes_read'] for row in present),
+        'max_to_mean': {field: load_ratio(field) for field in ('packets_read', 'bytes_read')},
+    }
     return {'snapshots': snapshots, 'decoded_objects': len(cache), 'subset_checks': subset_checks,
             'file_versions': file_versions, 'logical_bytes': logical_bytes,
-            'independent_boundary_checks': chunk_boundary_checks, 'invalid_packets': bad}
+            'independent_boundary_checks': chunk_boundary_checks, 'invalid_packets': bad,
+            'media_load': media_load}
 
 
 def main():
