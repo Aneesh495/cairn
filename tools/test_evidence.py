@@ -163,6 +163,24 @@ class EvidenceRejectionTests(unittest.TestCase):
         with self.assertRaises((ValueError,OSError)):
             verify(self.root)
 
+    def test_rechecksummed_wrong_raw_member_gets_diagnostic(self):
+        path = self.saved / 'commands.tar.gz'
+        raw = unpacked(path)
+        member = next(iter(raw))
+        raw['wrong-name'] = raw.pop(member)
+        with tempfile.TemporaryDirectory() as temporary:
+            folder = pathlib.Path(temporary)
+            for name, data in raw.items():
+                (folder / name).write_bytes(data)
+            packed(folder, path)
+        self.rebind_artifact('commands.tar.gz')
+        # Test this validation stage independently of a stale checked-in
+        # receipt. The normal acceptance target regenerates the actual source.
+        manifest = json.loads((self.saved / 'source-manifest.json').read_text())
+        with patch('evidence.source_manifest', return_value=manifest):
+            with self.assertRaisesRegex(ValueError, 'raw command output member mismatch'):
+                verify(self.root)
+
     def test_rechecksummed_false_count_rejects(self):
         path = self.saved/'acceptance.json'
         report = json.loads(path.read_text())

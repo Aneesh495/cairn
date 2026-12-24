@@ -95,6 +95,9 @@ def _verify_at(root, destination):
     commands = json.loads((destination/'commands.json').read_text())
     raw = unpacked(destination/'commands.tar.gz')
     need(len(raw)==len(commands)*2, 'raw command output count mismatch')
+    expected_members = {f'{index:04d}.{stream}' for index in range(len(commands))
+                        for stream in ('stdout', 'stderr')}
+    need(set(raw) == expected_members, 'raw command output member mismatch')
     for index, command in enumerate(commands):
         for stream in ('stdout','stderr'):
             name = f'{index:04d}.{stream}'
