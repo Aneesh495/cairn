@@ -1,5 +1,5 @@
 import std/[unittest, json, os]
-import cairn/[statistics, backup, repository, manifest, store]
+import cairn/[statistics, backup, repository, manifest]
 import support
 
 suite "archive storage accounting":
