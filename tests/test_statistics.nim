@@ -1,5 +1,5 @@
 import std/[unittest, json, os]
-import cairn/[statistics, backup, repository]
+import cairn/[statistics, backup, repository, manifest]
 import support
 
 suite "archive storage accounting":
@@ -23,3 +23,14 @@ suite "archive storage accounting":
     let stats = f.repo.repositoryStats
     check not stats["accounting_complete"].getBool
     check stats["absent_volumes"].len == 1
+
+  test "missing packets on present volumes make accounting incomplete":
+    let f = fixture()
+    defer: f.cleanup
+    let chunk = f.snapshot.manifest.entries[1].chunks[0]
+    removeFile(f.repo.packetPath(chunk.id, 0))
+    let stats = f.repo.repositoryStats
+    check stats["unreadable_snapshots"].len == 0
+    check stats["absent_volumes"].len == 0
+    check stats["missing_packets"].getInt == 1
+    check not stats["accounting_complete"].getBool

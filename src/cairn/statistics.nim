@@ -59,7 +59,7 @@ proc repositoryStats*(repo: Repository): JsonNode =
       else: absent.add index
     result = %*{"repository_id": repo.config.repositoryId, "readable_snapshots": readable,
       "unreadable_snapshots": unreadable, "accounting_complete": unreadable.len == 0 and
-        unidentified.len == 0 and absent.len == 0 and corrupt == 0,
+        unidentified.len == 0 and absent.len == 0 and corrupt == 0 and missing == 0,
       "logical_bytes_readable_snapshots": logical, "file_versions": files,
       "distinct_referenced_chunk_bytes": uniqueBytes, "distinct_referenced_chunks": chunks.len,
       "discovered_objects": ids.len, "physical_packet_bytes_read": physical,
