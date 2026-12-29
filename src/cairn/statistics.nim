@@ -17,13 +17,26 @@ proc repositoryStats*(repo: Repository): JsonNode =
       try:
         let read = repo.readReference(label)
         let snapshot = repo.loadSnapshot(label)
-        logical += snapshot.manifest.logicalBytes
-        files += snapshot.manifest.fileCount
+        let snapshotBytes = snapshot.manifest.logicalBytes
+        let snapshotFiles = snapshot.manifest.fileCount
+        require(snapshotBytes <= high(int64) - logical and snapshotFiles <= high(int) - files,
+          ekLimit, "readable snapshot accounting overflow")
+        # Stage only new chunk lengths. A rejected manifest must leave
+        # every readable-snapshot accumulator unchanged, including chunks
+        # observed before the conflicting entry was encountered.
+        var staged = initTable[string, int]()
         for entry in snapshot.manifest.entries:
           for chunk in entry.chunks:
             if chunks.hasKey(chunk.id):
               require(chunks[chunk.id] == chunk.length, ekCorrupt, "conflicting chunk length across snapshots")
-            chunks[chunk.id] = chunk.length
+            elif staged.hasKey(chunk.id):
+              require(staged[chunk.id] == chunk.length, ekCorrupt, "conflicting chunk length within snapshot")
+            else:
+              staged[chunk.id] = chunk.length
+        logical += snapshotBytes
+        files += snapshotFiles
+        for id, length in staged.pairs:
+          chunks[id] = length
         roots.add %*{"label": label, "manifest_id": read.reference.manifestId,
           "valid_copies": read.validCopies, "bad_copies": read.badCopies,
           "missing_copies": read.missingCopies}
