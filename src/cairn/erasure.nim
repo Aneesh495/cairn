@@ -66,16 +66,38 @@ proc decode*(code: Code; available: openArray[Shard]; length: int): string =
     require(shard.bytes.len == width, ekCorrupt, "incorrect shard width")
     seen.incl(shard.index)
   var selected = zeros(g.data, g.data)
+  # A systematic identity row is already the decoded data. Preserve the
+  # first-k selection convention and verify the actual row (Code is public,
+  # so callers can supply a nonstandard generator). All shards above remain
+  # validated, including those that are not needed to decode.
+  var direct = newSeq[int](g.data)
+  for i in 0..<g.data: direct[i] = -1
+  var directCount = 0
   for row in 0..<g.data:
+    let index = available[row].index
+    var identityRow = index < g.data
     for col in 0..<g.data:
-      selected[row][col] = code.generator[available[row].index][col]
-  let inverse = invert(selected)
+      let coefficient = code.generator[index][col]
+      selected[row][col] = coefficient
+      if identityRow and coefficient != uint8(ord(col == index)):
+        identityRow = false
+    if identityRow:
+      direct[index] = row
+      inc directCount
+  # All selected rows are a permutation of identity; otherwise invert the
+  # complete matrix as before (including singular rejection).
+  var coefficients: Matrix
+  if directCount != g.data:
+    coefficients = invert(selected)
   result = newStringOfCap(width * g.data)
   for row in 0..<g.data:
-    var decoded = newString(width)
-    for col in 0..<g.data:
-      multiplyAdd(decoded, available[col].bytes, inverse[row][col])
-    result.add decoded
+    if direct[row] >= 0:
+      result.add available[direct[row]].bytes
+    else:
+      var decoded = newString(width)
+      for col in 0..<g.data:
+        multiplyAdd(decoded, available[col].bytes, coefficients[row][col])
+      result.add decoded
   # Padding is specified as zero and must not be a hidden data channel.
   for i in length..<result.len:
     require(result[i] == '\0', ekCorrupt, "nonzero erasure padding")
