@@ -1,5 +1,5 @@
 import std/[unittest, json, os]
-import cairn/[statistics, backup, repository, manifest]
+import cairn/[statistics, backup, repository, manifest, capsule, locking, references, sha256, store]
 import support
 
 suite "archive storage accounting":
@@ -34,3 +34,29 @@ suite "archive storage accounting":
     check stats["absent_volumes"].len == 0
     check stats["missing_packets"].getInt == 1
     check not stats["accounting_complete"].getBool
+
+  test "unreadable snapshot contributes no readable logical or chunk totals":
+    let f = fixture()
+    defer: f.cleanup
+    let before = f.repo.repositoryStats
+    let firstChunk = f.snapshot.manifest.entries[1].chunks[0]
+    # Synthetic damaged archival metadata, isolated inside the test fixture.
+    # It includes a new chunk before a conflicting length, so a partial
+    # accumulator would incorrectly count both bytes and a distinct chunk.
+    let bad = Manifest(label: "zzz-inconsistent", createdNs: 1, source: "synthetic",
+      entries: @[f.snapshot.manifest.entries[0],
+        Entry(path: "fixture", kind: enFile, mode: 0o600,
+          size: int64(firstChunk.length + 4), digest: sha256("fixture"),
+          chunks: @[ChunkRef(id: sha256("new synthetic reference"), length: 3),
+                    ChunkRef(id: firstChunk.id, length: firstChunk.length + 1)])])
+    withRepoLock(f.repo.root, lmExclusive):
+      let stored = f.repo.storeObject(okManifest, bad.encodeManifest)
+      f.repo.publishReference(Reference(label: bad.label, manifestId: stored.id,
+        repositoryId: f.repo.config.repositoryId))
+    let after = f.repo.repositoryStats
+    check after["unreadable_snapshots"].len == 1
+    check after["readable_snapshots"] == before["readable_snapshots"]
+    for field in ["logical_bytes_readable_snapshots", "file_versions",
+                  "distinct_referenced_chunk_bytes", "distinct_referenced_chunks"]:
+      check after[field] == before[field]
+    check not after["accounting_complete"].getBool
