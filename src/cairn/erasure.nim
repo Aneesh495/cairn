@@ -66,16 +66,54 @@ proc decode*(code: Code; available: openArray[Shard]; length: int): string =
     require(shard.bytes.len == width, ekCorrupt, "incorrect shard width")
     seen.incl(shard.index)
   var selected = zeros(g.data, g.data)
+  var hasData = false
   for row in 0..<g.data:
+    let index = available[row].index
+    if index < g.data: hasData = true
     for col in 0..<g.data:
-      selected[row][col] = code.generator[available[row].index][col]
-  let inverse = invert(selected)
+      selected[row][col] = code.generator[index][col]
+  # A systematic identity row is already the decoded data. Preserve the
+  # first-k selection convention and verify the actual row (Code is public,
+  # so callers can supply a nonstandard generator). All shards above remain
+  # validated. Parity-only selections retain the original dense path.
   result = newStringOfCap(width * g.data)
-  for row in 0..<g.data:
-    var decoded = newString(width)
-    for col in 0..<g.data:
-      multiplyAdd(decoded, available[col].bytes, inverse[row][col])
-    result.add decoded
+  if not hasData:
+    # Preserve the original dense reconstruction when all selected shards
+    # are parity. Avoid allocating the direct-row map in this case.
+    let coefficients = invert(selected)
+    for row in 0..<g.data:
+      var decoded = newString(width)
+      for col in 0..<g.data:
+        multiplyAdd(decoded, available[col].bytes, coefficients[row][col])
+      result.add decoded
+  else:
+    var direct = newSeq[int](g.data)
+    for i in 0..<g.data: direct[i] = -1
+    var directCount = 0
+    for row in 0..<g.data:
+      let index = available[row].index
+      if index >= g.data: continue
+      var identityRow = true
+      for col in 0..<g.data:
+        if selected[row][col] != uint8(ord(col == index)):
+          identityRow = false
+          break
+      if identityRow:
+        direct[index] = row
+        inc directCount
+    # All selected rows are a permutation of identity; otherwise invert
+    # the complete matrix as before (including singular rejection).
+    var coefficients: Matrix
+    if directCount != g.data:
+      coefficients = invert(selected)
+    for row in 0..<g.data:
+      if direct[row] >= 0:
+        result.add available[direct[row]].bytes
+      else:
+        var decoded = newString(width)
+        for col in 0..<g.data:
+          multiplyAdd(decoded, available[col].bytes, coefficients[row][col])
+        result.add decoded
   # Padding is specified as zero and must not be a hidden data channel.
   for i in length..<result.len:
     require(result[i] == '\0', ekCorrupt, "nonzero erasure padding")
