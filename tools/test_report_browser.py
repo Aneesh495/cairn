@@ -8,6 +8,9 @@ from tempfile import TemporaryDirectory
 from threading import Thread
 
 PROBE = """<script>
+(() => {
+  const p=document.createElement("p");p.id="native-report-test";
+  try {
 const rows=()=>Array.from(document.querySelectorAll(".file-row"));
 const visible=()=>rows().filter(r=>!r.hidden);
 const search=document.getElementById("search"), state=document.getElementById("state");
@@ -22,9 +25,12 @@ const noLost=visible().length===0;
 state.value="all";state.dispatchEvent(new Event("change"));
 const reset=visible().length===total&&total===4;
 const layout=document.documentElement.scrollWidth<=window.innerWidth;
-const p=document.createElement("p");p.id="native-report-test";
 p.textContent=frontier&&path&&noLost&&reset&&layout?"PASS":"FAIL "+[frontier,path,noLost,reset,layout].join(",");
-document.body.prepend(p);
+  } catch (error) {
+    p.textContent="FAIL browser exception: "+String(error);
+  }
+  document.body.prepend(p);
+})();
 </script>"""
 
 
@@ -45,7 +51,7 @@ def main(report, chrome):
                          "--disable-background-networking",f"--window-size={size}",f"--user-data-dir={root/size}",
                          "--dump-dom",f"http://127.0.0.1:{server.server_port}/"],text=True,stderr=subprocess.DEVNULL,timeout=30)
                     if '<p id="native-report-test">PASS</p>' not in dom:
-                        raise RuntimeError(next((line for line in dom.splitlines() if 'id="native-report-test"' in line),"Missing native browser result"))
+                        raise RuntimeError(next((line for line in dom.splitlines() if '<p id="native-report-test">' in line),"Missing native browser result"))
             finally:
                 server.shutdown()
                 worker.join()
