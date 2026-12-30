@@ -35,8 +35,7 @@ proc compileGlob(pattern: string): seq[Token] =
       result.add Token(kind: tkLiteral, literal: pattern[at])
       inc at
 
-proc globMatch*(pattern, path: string): bool =
-  require(validText(pattern, 512), ekInvalid, "glob exceeds 512 UTF-8 bytes or contains NUL")
+proc matchGlob(pattern, path: string): bool =
   var previous = newSeq[bool](path.len+1)
   previous[0] = true
   for token in compileGlob(pattern):
@@ -59,6 +58,10 @@ proc globMatch*(pattern, path: string): bool =
         prefix = prefix or previous[j]
     previous = move(current)
   previous[path.len]
+
+proc globMatch*(pattern, path: string): bool =
+  require(validText(pattern, 512), ekInvalid, "glob exceeds 512 UTF-8 bytes or contains NUL")
+  matchGlob(pattern, path)
 
 proc parseRules*(patterns: seq[string]): seq[IgnoreRule] =
   require(patterns.len <= 256, ekLimit, "at most 256 exclusion rules are supported")
@@ -85,5 +88,9 @@ proc parseRules*(patterns: seq[string]): seq[IgnoreRule] =
 
 proc excluded*(rules: seq[IgnoreRule]; path: string; directory: bool): bool =
   for rule in rules:
-    if (not rule.directoryOnly or directory) and globMatch(rule.pattern, path):
+    # parseRules may prepend a three-byte directory wildcard to a bare
+    # 512-byte input. Keep the public raw-pattern bound unchanged.
+    let bound = if rule.pattern.startsWith("**/"): 515 else: 512
+    require(validText(rule.pattern, bound), ekInvalid, "invalid normalized exclusion rule")
+    if (not rule.directoryOnly or directory) and matchGlob(rule.pattern, path):
       result = not rule.reinstate
