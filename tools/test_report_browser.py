@@ -15,17 +15,26 @@ const rows=()=>Array.from(document.querySelectorAll(".file-row"));
 const visible=()=>rows().filter(r=>!r.hidden);
 const search=document.getElementById("search"), state=document.getElementById("state");
 const total=rows().length;
+const status=document.getElementById("file-filter-status");
+const resetButton=document.getElementById("reset-filters");
+const countText=()=>status.textContent;
+const initialCount=countText()==="4 of 4 displayed paths." && resetButton.disabled;
 const summary=document.querySelector("main").innerText;
 const frontier=summary.includes("Exact minimum additional losses: 1") && summary.includes("4 observed minimal damaging sets");
 search.value="run-a.bin"; search.dispatchEvent(new Event("input"));
-const path=visible().length===1 && visible()[0].cells[0].textContent.includes("run-a.bin");
+const path=visible().length===1 && visible()[0].cells[0].textContent.includes("run-a.bin") && countText()==="1 of 4 displayed paths." && !resetButton.disabled;
 search.value="";search.dispatchEvent(new Event("input"));
 state.value="lost";state.dispatchEvent(new Event("change"));
-const noLost=visible().length===0;
+const noLost=visible().length===0 && countText()==="0 of 4 displayed paths. No matching paths.";
 state.value="all";state.dispatchEvent(new Event("change"));
-const reset=visible().length===total&&total===4;
+const reset=visible().length===total&&total===4 && countText()==="4 of 4 displayed paths.";
+search.value="does-not-exist"; search.dispatchEvent(new Event("input"));
+state.value="lost"; state.dispatchEvent(new Event("change"));
+const empty=visible().length===0 && countText().includes("No matching paths.");
+resetButton.click();
+const clickReset=visible().length===total && search.value==="" && state.value==="all" && resetButton.disabled && document.activeElement===search;
 const layout=document.documentElement.scrollWidth<=window.innerWidth;
-p.textContent=frontier&&path&&noLost&&reset&&layout?"PASS":"FAIL "+[frontier,path,noLost,reset,layout].join(",");
+p.textContent=frontier&&path&&noLost&&reset&&layout&&initialCount&&empty&&clickReset?"PASS":"FAIL "+[frontier,path,noLost,reset,layout,initialCount,empty,clickReset].join(",");
   } catch (error) {
     p.textContent="FAIL browser exception: "+String(error);
   }
@@ -55,7 +64,7 @@ def main(report, chrome):
             finally:
                 server.shutdown()
                 worker.join()
-    print("Native report browser PASS: exact loss witness, path/state filter, reset, desktop/mobile")
+    print("Native report browser PASS: exact loss witness, path/state filter, status, empty and reset, desktop/mobile")
 
 
 if __name__=="__main__":
