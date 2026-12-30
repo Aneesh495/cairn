@@ -1,4 +1,4 @@
-import std/[unittest, os, bitops, sets]
+import std/[unittest, os, sets]
 import cairn/[survival, damage, manifest, repository, store]
 import support
 
