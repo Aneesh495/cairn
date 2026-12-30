@@ -12,7 +12,7 @@ const rows=()=>Array.from(document.querySelectorAll(".file-row"));
 const visible=()=>rows().filter(r=>!r.hidden);
 const search=document.getElementById("search"), state=document.getElementById("state");
 const total=rows().length;
-const summary=document.body.textContent;
+const summary=document.querySelector("main").innerText;
 const frontier=summary.includes("Exact minimum additional losses: 1") && summary.includes("4 observed minimal damaging sets");
 search.value="run-a.bin"; search.dispatchEvent(new Event("input"));
 const path=visible().length===1 && visible()[0].cells[0].textContent.includes("run-a.bin");
