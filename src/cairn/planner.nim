@@ -14,12 +14,28 @@ type
     lowerBound*: int64
     explored*: int
     constraints*: int
+    searchConstraints*: int ## Native diagnostic; public receipt retains original count.
     lostObjects*: seq[string]
   Constraint = object
     mask: uint64
     required: int
 
 proc contains(mask: uint64; index: int): bool = (mask and (1'u64 shl index)) != 0
+
+# A requirement over a subset of media with at least as large a threshold
+# implies the corresponding superset requirement. Keep the original logical
+# count for receipts and compact only bounded cohorts to avoid quadratic
+# preprocessing for very large inventories.
+proc removeDominated(constraints: seq[Constraint]): seq[Constraint] =
+  if constraints.len > 128: return constraints
+  for i, candidate in constraints:
+    var redundant = false
+    for j, stronger in constraints:
+      if i != j and stronger.required >= candidate.required and
+         (stronger.mask and candidate.mask) == stronger.mask:
+        redundant = true
+        break
+    if not redundant: result.add candidate
 
 proc satisfied(constraints: seq[Constraint]; selected: uint64): bool =
   for constraint in constraints:
@@ -65,6 +81,8 @@ proc planRecovery*(report: DamageReport; costs: seq[int64]; maxStates = 1_000_00
       unique.incl key
       constraints.add Constraint(mask: mask, required: obj.required)
   result.constraints = constraints.len
+  constraints = removeDominated(constraints)
+  result.searchConstraints = constraints.len
   if result.lostObjects.len > 0:
     result.optimal = true
     return

@@ -61,3 +61,14 @@ suite "weighted recovery media selection":
     let plan = planRecovery(synthetic(@[0b0011'u64], 5, 3), @[1'i64, 1, 1, 1, 1])
     check not plan.feasible
     check plan.lostObjects.len == 1
+  test "subsumed recovery constraints retain exact optimum and receipt cardinality":
+    let report = synthetic(@[0b00011'u64, 0b00111'u64, 0b01111'u64, 0b11111'u64,
+      0b11000'u64, 0b11100'u64], 5, 2)
+    let costs = @[4'i64, 1, 9, 7, 2]
+    let plan = planRecovery(report, costs)
+    check plan.feasible
+    check plan.optimal
+    check plan.constraints == 6
+    check plan.searchConstraints == 2
+    check plan.cost == oracle(report, costs)
+    check plan.volumes == @[0, 1, 3, 4]
