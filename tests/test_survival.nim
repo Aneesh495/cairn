@@ -1,5 +1,5 @@
-import std/[unittest, os]
-import cairn/[survival, damage, manifest, repository]
+import std/[unittest, os, bitops, sets]
+import cairn/[survival, damage, manifest, repository, store]
 import support
 
 suite "correlated volume-loss envelopes":
@@ -31,3 +31,68 @@ suite "correlated volume-loss envelopes":
     let envelope = survivalEnvelope(f.snapshot, f.repo.assess(f.snapshot), 3, maximumCases = 3)
     check not envelope.complete
     check envelope.cases.len == 3
+
+  test "frontier contains exactly the inclusion-minimal damaging subsets":
+    let f = fixture()
+    defer: f.cleanup
+    for missing in 0..2:
+      var report = f.repo.assess(f.snapshot)
+      # Modify only a copied synthetic evidence record, not physical files.
+      for i in 0..<missing:
+        report.objects[0].slots[i].state = psMissing
+      let envelope = survivalEnvelope(f.snapshot, report, 5)
+      check envelope.complete
+      check envelope.frontierGlobalComplete
+      check envelope.cases.len == 32
+      var seen = initHashSet[uint64]()
+      var observedMinima = 0
+      proc damaged(mask: uint64): bool =
+        for obj in report.objects:
+          var good = 0
+          for slot in obj.slots:
+            if slot.state == psGood and (mask and (1'u64 shl slot.index)) == 0:
+              inc good
+          if good < obj.required or obj.decodeError.len > 0: return true
+        false
+      for item in envelope.cases:
+        var mask = 0'u64
+        for volume in item.unavailable: mask = mask or (1'u64 shl volume)
+        check mask notin seen
+        seen.incl mask
+        var expected = damaged(mask)
+        for subset in 0'u64..<mask:
+          if (subset and mask) == subset and damaged(subset):
+            expected = false
+        check item.minimalDamaging == expected
+        if expected: inc observedMinima
+      check seen.len == 32
+      check envelope.minimalDamagingCases == observedMinima
+      if missing == 0: check observedMinima == 10
+
+  test "frontier remains honest with limited cardinality or case budget":
+    let f = fixture()
+    defer: f.cleanup
+    let report = f.repo.assess(f.snapshot)
+    let limited = survivalEnvelope(f.snapshot, report, 3)
+    check limited.complete
+    check not limited.frontierGlobalComplete
+    check limited.minimalDamagingCases == 10
+    check limited.levels[3].minimalDamagingCases == 10
+    let partial = survivalEnvelope(f.snapshot, report, 5, maximumCases = 18)
+    check not partial.complete
+    check not partial.frontierGlobalComplete
+    check partial.minimalDamagingCases == 2
+    check partial.levels[3].minimalDamagingCases == 2
+
+  test "already lost object makes the empty additional-loss set minimal":
+    let f = fixture()
+    defer: f.cleanup
+    var report = f.repo.assess(f.snapshot)
+    report.objects[0].decodeError = "synthetic independently unverified object"
+    let envelope = survivalEnvelope(f.snapshot, report, 2)
+    check envelope.smallestDamagingLoss == 0
+    check envelope.minimalDamagingCases == 1
+    check envelope.cases[0].unavailable.len == 0
+    check envelope.cases[0].minimalDamaging
+    for i in 1..<envelope.cases.len:
+      check not envelope.cases[i].minimalDamaging

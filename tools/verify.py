@@ -133,6 +133,19 @@ def command_surface(root, source, repo):
     need(simulated['lost_objects'] == 0 and simulated['degraded_objects'] > 0, 'simulated media loss')
     envelope = invoke('envelope', repo, 'second', '--max-loss', 3)
     need(envelope['enumeration_complete'] and envelope['smallest_observed_damaging_loss'] == 3, 'full loss envelope')
+    # Verify the public frontier independently over the complete lower levels.
+    observed = {frozenset(case['unavailable']): case for case in envelope['cases']}
+    need(len(observed) == 42, 'unique envelope subsets')
+    actual_minima = []
+    for volumes, case in observed.items():
+        minimal = case['lost_objects'] > 0 and not any(
+            earlier < volumes and prior['lost_objects'] > 0 for earlier, prior in observed.items())
+        need(case['minimal_damaging'] == minimal, 'minimal damaging set')
+        if minimal:
+            actual_minima.append(volumes)
+    need(len(actual_minima) == 20 and envelope['minimal_damaging_cases'] == 20,
+         'complete observed damaging frontier')
+    need(not envelope['frontier_complete_all_losses'], 'do not overstate cardinality bound')
     invoke('report', repo, 'second', root / 'report.html')
     need(b'connect-src' in (root / 'report.html').read_bytes(), 'offline report policy')
     packet = next(repo.glob('volumes/00/objects/*/*.cap'))
