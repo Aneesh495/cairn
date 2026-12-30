@@ -142,6 +142,18 @@ Raw command outputs and a synthetic archive fixture are retained beside it.
 `make replay-evidence` independently decodes that retained fixture. See
 [verification](docs/testing.md) for the exact workload and its limits.
 
+### Detached recovery source kit
+
+Run `python3 tools/source_kit.py` after installing the compiler. The verification
+workflow builds the same source-only tar archive on Linux and macOS, checks
+its manifest, rebuilds it after extraction, runs the native tests with compiler
+downloads disabled, and independently checks the restored synthetic demo files.
+The `build/source-kit/receipt.json` records the archive digest and the checks
+actually performed. The kit excludes generated evidence, compiler state, runtime
+archives and datasets; it needs a compatible installed Nim compiler and C
+toolchain. Historical source-bound evidence is available in the repository,
+not inside this source kit.
+
 ## Read the implementation
 
 - [Architecture and state transitions](docs/architecture.md)
