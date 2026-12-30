@@ -146,6 +146,13 @@ def command_surface(root, source, repo):
     need(len(actual_minima) == 20 and envelope['minimal_damaging_cases'] == 20,
          'complete observed damaging frontier')
     need(not envelope['frontier_complete_all_losses'], 'do not overstate cardinality bound')
+    need(envelope['exact_minimum_damaging_loss'] == 3, 'exact threshold outside enumeration')
+    need(frozenset(envelope['minimum_damaging_witness']) in actual_minima, 'exact witness occurs in frontier')
+    narrow = invoke('envelope', repo, 'second', '--max-loss', 0, '--max-cases', 1)
+    need(narrow['smallest_observed_damaging_loss'] == -1 and narrow['exact_minimum_damaging_loss'] == 3,
+         'bounded enumeration must not hide exact minimum')
+    need(narrow['minimum_damaging_witness'] == envelope['minimum_damaging_witness'],
+         'minimum independent of budget')
     invoke('report', repo, 'second', root / 'report.html')
     need(b'connect-src' in (root / 'report.html').read_bytes(), 'offline report policy')
     packet = next(repo.glob('volumes/00/objects/*/*.cap'))

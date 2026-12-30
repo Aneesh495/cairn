@@ -13,6 +13,9 @@ suite "offline recovery report rendering":
     check "<!doctype html>" in html
     check "a.bin" in html
     check "Optimality was proved" in html
+    check "Exact minimum additional losses: 3" in html
+    check "observed minimal damaging sets" in html
+    check "Minimal set count covers only the observed cases" in html
     check "https://" notin html
     check "http://" notin html
     check "connect-src 'none'" in html

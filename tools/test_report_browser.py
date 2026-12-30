@@ -1,0 +1,56 @@
+"""Verify the actual synthetic native demo report in desktop/mobile Chrome."""
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+from threading import Thread
+
+PROBE = """<script>
+const rows=()=>Array.from(document.querySelectorAll(".file-row"));
+const visible=()=>rows().filter(r=>!r.hidden);
+const search=document.getElementById("search"), state=document.getElementById("state");
+const total=rows().length;
+const summary=document.body.textContent;
+const frontier=summary.includes("Exact minimum additional losses: 1") && summary.includes("4 observed minimal damaging sets");
+search.value="run-a.bin"; search.dispatchEvent(new Event("input"));
+const path=visible().length===1 && visible()[0].cells[0].textContent.includes("run-a.bin");
+search.value="";search.dispatchEvent(new Event("input"));
+state.value="lost";state.dispatchEvent(new Event("change"));
+const noLost=visible().length===0;
+state.value="all";state.dispatchEvent(new Event("change"));
+const reset=visible().length===total&&total===4;
+const layout=document.documentElement.scrollWidth<=window.innerWidth;
+const p=document.createElement("p");p.id="native-report-test";
+p.textContent=frontier&&path&&noLost&&reset&&layout?"PASS":"FAIL "+[frontier,path,noLost,reset,layout].join(",");
+document.body.prepend(p);
+</script>"""
+
+
+def main(report, chrome):
+    with TemporaryDirectory(prefix="cairn-browser-") as d:
+        root=Path(d)
+        html=report.read_text()
+        if html.count("</body>")!=1:
+            raise RuntimeError("Unexpected report structure")
+        (root/"index.html").write_text(html.replace("</body>",PROBE+"</body>"))
+        handler=partial(SimpleHTTPRequestHandler,directory=root)
+        with ThreadingHTTPServer(("127.0.0.1",0),handler) as server:
+            worker=Thread(target=server.serve_forever,daemon=True)
+            worker.start()
+            try:
+                for size in ("1280,800","390,844"):
+                    dom=subprocess.check_output([chrome,"--headless","--no-sandbox","--disable-gpu","--no-first-run",
+                         "--disable-background-networking",f"--window-size={size}",f"--user-data-dir={root/size}",
+                         "--dump-dom",f"http://127.0.0.1:{server.server_port}/"],text=True,stderr=subprocess.DEVNULL,timeout=30)
+                    if '<p id="native-report-test">PASS</p>' not in dom:
+                        raise RuntimeError(next((line for line in dom.splitlines() if 'id="native-report-test"' in line),"Missing native browser result"))
+            finally:
+                server.shutdown()
+                worker.join()
+    print("Native report browser PASS: exact loss witness, path/state filter, reset, desktop/mobile")
+
+
+if __name__=="__main__":
+    main(Path(sys.argv[1]),sys.argv[2])

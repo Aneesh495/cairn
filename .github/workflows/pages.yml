@@ -14,6 +14,8 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    outputs:
+      report_sha: ${{ steps.hash.outputs.sha }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -28,6 +30,10 @@ jobs:
           mkdir _site
           cp .runtime/demo/report.html _site/index.html
           test -s _site/index.html
+          python3 tools/test_report_browser.py _site/index.html google-chrome
+      - name: Capture verified report digest
+        id: hash
+        run: echo "sha=$(sha256sum _site/index.html | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site
@@ -46,3 +52,25 @@ jobs:
       - name: Deploy
         id: deployment
         uses: actions/deploy-pages@v4
+
+      - name: Verify exact public native report
+        env:
+          PAGE_URL: ${{ steps.deployment.outputs.page_url }}
+          EXPECTED_SHA: ${{ needs.build.outputs.report_sha }}
+        run: |
+          python3 - <<'PY'
+          import hashlib, os, time, urllib.request
+          base = os.environ['PAGE_URL'].rstrip('/')
+          expected = os.environ['EXPECTED_SHA']
+          for _ in range(15):
+              try:
+                  data = urllib.request.urlopen(base + '/?revision=' + expected[:16], timeout=10).read()
+                  if hashlib.sha256(data).hexdigest() == expected:
+                      print('Exact public native recovery report verified')
+                      break
+              except OSError:
+                  pass
+              time.sleep(3)
+          else:
+              raise SystemExit('Deployed report differs from verified source')
+          PY

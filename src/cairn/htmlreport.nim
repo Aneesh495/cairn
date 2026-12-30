@@ -97,13 +97,20 @@ input,select{background:var(--bg);border:1px solid var(--line);border-radius:5px
   if report.objects.len > 2000: result.add "<p class=note>Showing the first 2,000 capsules. JSON output contains every capsule.</p>"
   result.add "<p class=note>* selected by the recovery plan. " & (
       if report.verified: "Recovered object hashes were checked." else: "Only shard counts were assessed.") & "</p></section>"
-  result.add "<section><h2>Additional volume loss</h2><p>Correlated loss cases are evaluated against the inspected shard map. This is a survivability envelope, not a reliability forecast.</p><div class=scroll><table><thead><tr><th>Volumes lost</th><th>Cases inspected</th><th>Damaging cases</th><th>Worst lost files</th><th>Minimum complete bytes</th></tr></thead><tbody>"
+  result.add "<section><h2>Additional volume loss</h2><p>Correlated loss cases are evaluated against the inspected shard map. This is a survivability envelope, not a reliability forecast.</p>"
+  result.add "<p><strong>Exact minimum additional losses: " & $envelope.exactMinimumDamagingLoss & "</strong>; " & $envelope.minimalDamagingCases & " observed minimal damaging sets.</p>"
+  result.add "<p class=note>Witness capsule: " & htmlEscape(envelope.minimumDamagingObject) & "</p>"
+  if envelope.minimumDamagingWitness.len == 0: result.add "<p class=note>No additional volume losses needed.</p>"
+  else:
+    for volume in envelope.minimumDamagingWitness: result.add "<span class=pill>volume " & $volume & "</span>"
+  result.add "<div class=scroll><table><thead><tr><th>Volumes lost</th><th>Cases inspected</th><th>Damaging cases</th><th>Minimal damaging sets</th><th>Worst lost files</th><th>Minimum complete bytes</th></tr></thead><tbody>"
   for level in envelope.levels:
     result.add "<tr><td>" & $level.losses & "</td><td>" & $level.cases & "</td><td>" &
-        $level.damagingCases & "</td><td>" & $level.worstLostFiles & "</td><td>" & humanBytes(
+        $level.damagingCases & "</td><td>" & $level.minimalDamagingCases & "</td><td>" & $level.worstLostFiles & "</td><td>" & humanBytes(
         level.minimumCompleteBytes) & "</td></tr>"
   result.add "</tbody></table></div><p class=note>" & (
-      if envelope.complete: "All cases within the requested loss bound were enumerated." else: "Enumeration stopped at its case budget; the requested envelope is incomplete.") & "</p></section>"
+      if envelope.complete: "All cases within the requested loss bound were enumerated." else: "Enumeration stopped at its case budget; the requested envelope is incomplete.") & "</p>"
+  result.add "<p class=note>" & (if envelope.frontierGlobalComplete: "All loss cardinalities covered." else: "Minimal set count covers only the observed cases; the exact minimum remains independent of the enumeration budget.") & "</p></section>"
   result.add """<div class=foot>Generated locally by cairn. No external resources are loaded. SHA-256 detects corruption; it does not authenticate a malicious archive writer.</div></main>
 <script>
 const search=document.getElementById('search'), state=document.getElementById('state');

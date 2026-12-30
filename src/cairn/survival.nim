@@ -28,6 +28,9 @@ type
     smallestDamagingLoss*: int
     minimalDamagingCases*: int
     frontierGlobalComplete*: bool ## All loss cardinalities were enumerated.
+    exactMinimumDamagingLoss*: int
+    minimumDamagingWitness*: seq[int]
+    minimumDamagingObject*: string
     logicalBytes*: int64
 
 proc survivalEnvelope*(snapshot: Snapshot; report: DamageReport; maximumLosses: int;
@@ -47,6 +50,29 @@ proc survivalEnvelope*(snapshot: Snapshot; report: DamageReport; maximumLosses: 
       for slot in obj.slots:
         if slot.state == psGood: mask = mask or (1'u64 shl slot.index)
     masks[obj.id] = mask
+  # For each object, removing any (good - required + 1) of its currently
+  # good volumes is sufficient and necessary to cross its threshold. The
+  # minimum across objects is exact without enumerating volume subsets.
+  # Resolve equal counts by numeric volume mask, then object identity.
+  var bestMask = high(uint64)
+  result.exactMinimumDamagingLoss = total + 1
+  for id, mask in masks:
+    let threshold = max(0, countSetBits(mask) - required + 1)
+    var witness = 0'u64
+    var remaining = threshold
+    for volume in 0..<total:
+      if remaining == 0: break
+      if (mask and (1'u64 shl volume)) != 0:
+        witness = witness or (1'u64 shl volume)
+        dec remaining
+    if threshold < result.exactMinimumDamagingLoss or
+        (threshold == result.exactMinimumDamagingLoss and
+          (witness < bestMask or (witness == bestMask and id < result.minimumDamagingObject))):
+      result.exactMinimumDamagingLoss = threshold
+      result.minimumDamagingObject = id
+      bestMask = witness
+  for volume in 0..<total:
+    if (bestMask and (1'u64 shl volume)) != 0: result.minimumDamagingWitness.add volume
   result.label = report.label
   result.smallestDamagingLoss = -1
   result.logicalBytes = snapshot.manifest.logicalBytes
@@ -118,7 +144,10 @@ proc toJson*(envelope: SurvivalEnvelope): JsonNode =
   result = %*{"label": envelope.label, "enumeration_complete": envelope.complete,
     "smallest_observed_damaging_loss": envelope.smallestDamagingLoss,
     "logical_bytes": envelope.logicalBytes, "minimal_damaging_cases": envelope.minimalDamagingCases,
-    "frontier_complete_all_losses": envelope.frontierGlobalComplete, "levels": [], "cases": []}
+    "frontier_complete_all_losses": envelope.frontierGlobalComplete,
+    "exact_minimum_damaging_loss": envelope.exactMinimumDamagingLoss,
+    "minimum_damaging_witness": envelope.minimumDamagingWitness,
+    "minimum_damaging_object": envelope.minimumDamagingObject, "levels": [], "cases": []}
   for level in envelope.levels:
     result["levels"].add %*{"unavailable_volumes": level.losses, "cases": level.cases,
       "damaging_cases": level.damagingCases, "minimal_damaging_cases": level.minimalDamagingCases, "worst_lost_files": level.worstLostFiles,

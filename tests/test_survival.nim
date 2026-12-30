@@ -67,6 +67,14 @@ suite "correlated volume-loss envelopes":
         if expected: inc observedMinima
       check seen.len == 32
       check envelope.minimalDamagingCases == observedMinima
+      check envelope.exactMinimumDamagingLoss == envelope.smallestDamagingLoss
+      check envelope.minimumDamagingWitness.len == envelope.exactMinimumDamagingLoss
+      var witnessMask = 0'u64
+      for volume in envelope.minimumDamagingWitness:
+        witnessMask = witnessMask or (1'u64 shl volume)
+      check damaged(witnessMask)
+      for subset in 0'u64..<witnessMask:
+        if (subset and witnessMask) == subset: check not damaged(subset)
       if missing == 0: check observedMinima == 10
 
   test "frontier remains honest with limited cardinality or case budget":
@@ -83,6 +91,11 @@ suite "correlated volume-loss envelopes":
     check not partial.frontierGlobalComplete
     check partial.minimalDamagingCases == 2
     check partial.levels[3].minimalDamagingCases == 2
+    let one = survivalEnvelope(f.snapshot, report, 0, maximumCases = 1)
+    check one.smallestDamagingLoss == -1
+    check one.exactMinimumDamagingLoss == 3
+    check one.minimumDamagingWitness == @[0, 1, 2]
+    check one.minimumDamagingObject.len > 0
 
   test "already lost object makes the empty additional-loss set minimal":
     let f = fixture()
@@ -94,5 +107,7 @@ suite "correlated volume-loss envelopes":
     check envelope.minimalDamagingCases == 1
     check envelope.cases[0].unavailable.len == 0
     check envelope.cases[0].minimalDamaging
+    check envelope.exactMinimumDamagingLoss == 0
+    check envelope.minimumDamagingWitness.len == 0
     for i in 1..<envelope.cases.len:
       check not envelope.cases[i].minimalDamaging
