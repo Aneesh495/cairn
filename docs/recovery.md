@@ -194,3 +194,8 @@ Configuration replicas must agree. Valid packets are placed by header identity
 rather than their input filenames. Corrupt packets are reported and skipped;
 conflicting valid packets or roots abort assembly. The result reports readable
 and incomplete snapshots separately. Inputs are never moved or modified.
+
+
+### Minimal damaging sets
+
+The envelope now marks each observed inclusion-minimal additional volume loss: a damaging set is minimal if every proper subset remains recoverable. An already unrecoverable evidence record has the empty set as its minimal additional loss. Counts are included per cardinality and across returned cases. Because enumeration proceeds by cardinality, an observed minimal flag remains valid even when the next subset is outside the case budget. `frontier_complete_all_losses` is true only if the requested bound reached all physical volumes and enumeration finished. Otherwise counts describe the observed prefix, not an exhaustive global failure frontier. These are properties of frozen archival evidence, not failure probabilities or hardware reliability estimates.

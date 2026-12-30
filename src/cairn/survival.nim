@@ -1,7 +1,7 @@
 ## Exhaustive, bounded volume-loss envelopes over a frozen damage map. This
 ## models correlated loss by physical volume rather than assuming independent
 ## shard failures. Results describe the inspected state, not disk lifetimes.
-import std/[bitops, tables, json]
+import std/[bitops, tables, json, sets]
 import cairn/[damage, errors, manifest, snapshot, store]
 
 type
@@ -12,10 +12,12 @@ type
     completeFileBytes*: int64
     recoverableChunkBytes*: int64
     manifestLost*: bool
+    minimalDamaging*: bool ## No proper subset of this unavailable set is damaging.
   FailureLevel* = object
     losses*: int
     cases*: int
     damagingCases*: int
+    minimalDamagingCases*: int
     worstLostFiles*: int
     minimumCompleteBytes*: int64
   SurvivalEnvelope* = object
@@ -24,6 +26,8 @@ type
     cases*: seq[FailureCase]
     levels*: seq[FailureLevel]
     smallestDamagingLoss*: int
+    minimalDamagingCases*: int
+    frontierGlobalComplete*: bool ## All loss cardinalities were enumerated.
     logicalBytes*: int64
 
 proc survivalEnvelope*(snapshot: Snapshot; report: DamageReport; maximumLosses: int;
@@ -49,6 +53,7 @@ proc survivalEnvelope*(snapshot: Snapshot; report: DamageReport; maximumLosses: 
   var cases: seq[FailureCase]
   var complete = true
   var current: seq[int]
+  var damaging = initHashSet[uint64]()
   proc evaluate(failed: uint64) =
     var item = FailureCase(unavailable: current)
     var lost = initTable[string, bool]()
@@ -65,6 +70,17 @@ proc survivalEnvelope*(snapshot: Snapshot; report: DamageReport; maximumLosses: 
         else: item.recoverableChunkBytes += int64(chunk.length)
       if fileLost: inc item.lostFiles
       else: item.completeFileBytes += entry.size
+    # Loss is monotone. Because subsets are enumerated in nondecreasing
+    # cardinality, every immediate predecessor is already known even when
+    # the current level is truncated. A damaging set is minimal iff none
+    # of its immediate predecessors is damaging.
+    if item.lostObjects > 0:
+      item.minimalDamaging = true
+      for volume in current:
+        if (failed and not (1'u64 shl volume)) in damaging:
+          item.minimalDamaging = false
+          break
+      damaging.incl failed
     cases.add item
   proc enumerate(start, remaining: int; mask: uint64) =
     if cases.len >= maximumCases:
@@ -87,22 +103,28 @@ proc survivalEnvelope*(snapshot: Snapshot; report: DamageReport; maximumLosses: 
       if cases[i].lostObjects > 0:
         inc level.damagingCases
         if result.smallestDamagingLoss < 0: result.smallestDamagingLoss = losses
+      if cases[i].minimalDamaging:
+        inc level.minimalDamagingCases
+        inc result.minimalDamagingCases
       level.worstLostFiles = max(level.worstLostFiles, cases[i].lostFiles)
       level.minimumCompleteBytes = min(level.minimumCompleteBytes, cases[i].completeFileBytes)
     result.levels.add level
     if not complete: break
   result.cases = cases
   result.complete = complete
+  result.frontierGlobalComplete = complete and maximumLosses == total
 
 proc toJson*(envelope: SurvivalEnvelope): JsonNode =
   result = %*{"label": envelope.label, "enumeration_complete": envelope.complete,
     "smallest_observed_damaging_loss": envelope.smallestDamagingLoss,
-    "logical_bytes": envelope.logicalBytes, "levels": [], "cases": []}
+    "logical_bytes": envelope.logicalBytes, "minimal_damaging_cases": envelope.minimalDamagingCases,
+    "frontier_complete_all_losses": envelope.frontierGlobalComplete, "levels": [], "cases": []}
   for level in envelope.levels:
     result["levels"].add %*{"unavailable_volumes": level.losses, "cases": level.cases,
-      "damaging_cases": level.damagingCases, "worst_lost_files": level.worstLostFiles,
+      "damaging_cases": level.damagingCases, "minimal_damaging_cases": level.minimalDamagingCases, "worst_lost_files": level.worstLostFiles,
       "minimum_complete_file_bytes": level.minimumCompleteBytes}
   for item in envelope.cases:
     result["cases"].add %*{"unavailable": item.unavailable, "lost_objects": item.lostObjects,
       "lost_files": item.lostFiles, "complete_file_bytes": item.completeFileBytes,
-      "recoverable_chunk_bytes": item.recoverableChunkBytes, "manifest_lost": item.manifestLost}
+      "recoverable_chunk_bytes": item.recoverableChunkBytes, "manifest_lost": item.manifestLost,
+      "minimal_damaging": item.minimalDamaging}
