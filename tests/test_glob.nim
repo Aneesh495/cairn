@@ -1,4 +1,4 @@
-import std/[unittest, os, tempfiles, sequtils]
+import std/[unittest, os, tempfiles, sequtils, strutils]
 import cairn/[glob, backup, repository, errors]
 
 suite "bounded exclusion globs":
@@ -32,3 +32,13 @@ suite "bounded exclusion globs":
   test "invalid patterns reject":
     for pattern in ["", "!", "/", "../x", "a//b", "a\\b", "a\0b"]:
       expect CairnError: discard parseRules(@[pattern])
+
+  test "maximum bare glob stays usable after implicit directory prefix":
+    let pattern = repeat('*', 508) & ".txt"
+    check pattern.len == 512
+    let rules = parseRules(@[pattern])
+    check rules.excluded("notes.txt", false)
+    check rules.excluded("deep/tree/notes.txt", false)
+    check not rules.excluded("deep/tree/notes.bin", false)
+    expect CairnError: discard parseRules(@[pattern & "*"])
+    expect CairnError: discard globMatch("**/" & pattern, "notes.txt")
