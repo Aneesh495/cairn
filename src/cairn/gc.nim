@@ -11,6 +11,9 @@ type
     id*: string
     bytes*: int64
     packets*: int
+  GcIoStats* = object
+    sweepReadBytes*: int64
+    sweepPacketChecks*: int
   GcPlan* = object
     repositoryId*: string
     fingerprint*: string
@@ -101,9 +104,10 @@ proc decodeGcPlan*(bytes: string): GcPlan =
   require(node.stringField("checksum", 64) == sha256($result.payload), ekCorrupt, "GC plan checksum mismatch")
   canonical(bytes, result.encodeGcPlan)
 
-proc applyGc*(repo: Repository; plan: GcPlan): int64 =
+proc applyGc*(repo: Repository; plan: GcPlan; stats: var GcIoStats): int64 =
   ## Recompute the complete plan under the writer lock before unlinking.
   ## Return actual packet bytes reclaimed; an interruption requires replanning.
+  stats = GcIoStats()
   withRepoLock(repo.root, lmExclusive):
     let expected = planGcUnlocked(repo)
     require(plan.encodeGcPlan == expected.encodeGcPlan, ekConflict,
@@ -113,9 +117,15 @@ proc applyGc*(repo: Repository; plan: GcPlan): int64 =
         let path = repo.packetPath(garbage.id, index)
         if existsAny(path):
           let size = readBounded(path, HeaderBytes + MaxObjectBytes).len
+          stats.sweepReadBytes += int64(size)
+          inc stats.sweepPacketChecks
           removeDurable(path)
           result += int64(size)
           crashPoint("gc-packet")
+
+proc applyGc*(repo: Repository; plan: GcPlan): int64 =
+  var stats: GcIoStats
+  repo.applyGc(plan, stats)
 
 proc forgetSnapshot*(repo: Repository; label: string) =
   withRepoLock(repo.root, lmExclusive):
