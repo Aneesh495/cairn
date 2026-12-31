@@ -72,3 +72,28 @@ suite "weighted recovery media selection":
     check plan.searchConstraints == 2
     check plan.cost == oracle(report, costs)
     check plan.volumes == @[0, 1, 3, 4]
+
+  test "disjoint recovery deficits add to a valid stronger lower bound":
+    let report = synthetic(@[0b00000011'u64, 0b00001100'u64,
+      0b00110000'u64, 0b11000000'u64], 8, 1)
+    let costs = @[1'i64, 7, 2, 8, 3, 9, 4, 10]
+    let bounded = planRecovery(report, costs, maxStates = 1)
+    let complete = planRecovery(report, costs)
+    echo "disjoint root bound=", bounded.lowerBound,
+      " optimum=", complete.cost, " explored=", complete.explored
+    check bounded.feasible
+    check not bounded.optimal
+    check bounded.lowerBound == 10
+    check complete.optimal
+    check complete.cost == oracle(report, costs)
+    check complete.cost == 10
+    check complete.volumes == @[0, 2, 4, 6]
+  test "overlapping deficits are never double counted":
+    let report = synthetic(@[0b0011'u64, 0b0110'u64, 0b1100'u64], 4, 1)
+    let costs = @[6'i64, 1, 1, 6]
+    let bounded = planRecovery(report, costs, maxStates = 1)
+    let complete = planRecovery(report, costs)
+    check bounded.lowerBound <= oracle(report, costs)
+    check complete.optimal
+    check complete.cost == 2
+    check complete.cost == oracle(report, costs)
