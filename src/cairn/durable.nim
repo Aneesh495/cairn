@@ -59,6 +59,20 @@ proc readBounded*(path: string; maximum: int): string =
   let count = posix.read(fd, addr extra, 1)
   require(count == 0, ekCorrupt, "managed file grew while reading: " & path)
 
+proc boundedRegularSize*(path: string; maximum: int): int64 =
+  ## Metadata-only check for a file whose content was already verified under
+  ## the repository lock. Preserve nofollow, regular-file, and size bounds.
+  require(maximum >= 0, ekInvalid, "negative read bound")
+  let fd = posix.open(path.cstring, O_RDONLY or NoFollow or O_NONBLOCK)
+  if fd < 0: systemFailure("open", path)
+  defer: discard posix.close(fd)
+  var info: Stat
+  if posix.fstat(fd, info) != 0: systemFailure("fstat", path)
+  require(S_ISREG(info.st_mode), ekUnsafe, "managed file is not regular: " & path)
+  require(info.st_size >= 0 and uint64(info.st_size) <= uint64(maximum),
+          ekLimit, "managed file exceeds read bound: " & path)
+  int64(info.st_size)
+
 proc writeAll*(fd: cint; data: string; path: string) =
   var at = 0
   while at < data.len:

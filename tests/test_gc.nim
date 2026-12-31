@@ -1,5 +1,5 @@
 import std/[unittest, os]
-import cairn/[gc, repository, store, capsule, errors, references, backup, restore]
+import cairn/[gc, repository, store, capsule, errors, references, backup, restore, prng, erasure]
 import support
 
 suite "fail-closed archive garbage collection":
@@ -45,3 +45,32 @@ suite "fail-closed archive garbage collection":
     var plan = f.repo.planGc
     plan.garbage.add GarbageObject(id: f.snapshot.reference.manifestId)
     expect CairnError: discard f.repo.applyGc(plan)
+  test "exclusive preflight eliminates a second full sweep payload read":
+    let f = fixture()
+    defer: f.cleanup
+    var rng = Prng(state: 0x434149524e'u64)
+    let orphan = f.repo.storeObject(okData, rng.bytes(262144))
+    let plan = f.repo.planGc
+    check plan.garbage.len == 1
+    check plan.garbage[0].id == orphan.id
+    var stats: GcIoStats
+    check f.repo.applyGc(plan, stats) == plan.bytes
+    check stats.sweepPacketChecks == plan.garbage[0].packets
+    echo "GC sweep payload bytes: ", stats.sweepReadBytes, " verified reclaimed bytes: ", plan.bytes
+    check stats.sweepReadBytes == 0
+    check f.repo.planGc.garbage.len == 0
+    discard f.repo.restore("first", f.root / "recovered")
+    check readFile(f.root / "recovered" / "a.bin") == readFile(f.source / "a.bin")
+
+  test "same-length packet changes invalidate the exact preimage":
+    let f = fixture()
+    defer: f.cleanup
+    let orphan = f.repo.storeObject(okData, "orphan payload")
+    let plan = f.repo.planGc
+    let path = f.repo.packetPath(orphan.id, 0)
+    var bytes = readFile(path)
+    bytes[^1] = char(ord(bytes[^1]) xor 1)
+    writeFile(path, bytes)
+    expect CairnError: discard f.repo.applyGc(plan)
+    for index in 0..<f.repo.config.geometry.total:
+      check fileExists(f.repo.packetPath(orphan.id, index))

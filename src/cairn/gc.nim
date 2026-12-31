@@ -11,6 +11,13 @@ type
     id*: string
     bytes*: int64
     packets*: int
+  VerifiedGarbagePacket = object
+    id: string
+    index: int
+    bytes: int64
+  GcIoStats* = object
+    sweepReadBytes*: int64
+    sweepPacketChecks*: int
   GcPlan* = object
     repositoryId*: string
     fingerprint*: string
@@ -24,7 +31,8 @@ proc requireAllVolumes(repo: Repository) =
     require(repo.verifyVolume(index), ekMissing,
             "all volumes must be present for destructive maintenance")
 
-proc planGcUnlocked(repo: Repository): GcPlan =
+proc planGcUnlocked(repo: Repository; sweep: var seq[VerifiedGarbagePacket];
+                    captureSweep = false): GcPlan =
   repo.requireAllVolumes
   result.repositoryId = repo.config.repositoryId
   result.snapshots = repo.referenceLabels
@@ -45,6 +53,7 @@ proc planGcUnlocked(repo: Repository): GcPlan =
   result.reachableObjects = reachable.len
   for id in repo.objectIds:
     var garbage = GarbageObject(id: id)
+    let isGarbage = id notin reachable
     digest.update(id)
     for index in 0..<repo.config.geometry.total:
       let path = repo.packetPath(id, index)
@@ -54,8 +63,10 @@ proc planGcUnlocked(repo: Repository): GcPlan =
         digest.update(sha256(bytes))
         garbage.bytes += int64(bytes.len)
         inc garbage.packets
+        if captureSweep and isGarbage:
+          sweep.add VerifiedGarbagePacket(id: id, index: index, bytes: int64(bytes.len))
       else: digest.update("missing")
-    if id notin reachable:
+    if isGarbage:
       result.garbage.add garbage
       result.bytes += garbage.bytes
   result.fingerprint = digest.digest
@@ -63,7 +74,8 @@ proc planGcUnlocked(repo: Repository): GcPlan =
 proc planGc*(repo: Repository): GcPlan =
   ## Take a reader lock and derive exact unreachable objects and preimages.
   ## Missing media or unreadable discovered roots prevent destructive planning.
-  withRepoLock(repo.root, lmShared): result = planGcUnlocked(repo)
+  var unused: seq[VerifiedGarbagePacket]
+  withRepoLock(repo.root, lmShared): result = planGcUnlocked(repo, unused)
 
 proc payload(plan: GcPlan): JsonNode =
   result = %*{"version": 1, "repository_id": plan.repositoryId,
@@ -101,21 +113,31 @@ proc decodeGcPlan*(bytes: string): GcPlan =
   require(node.stringField("checksum", 64) == sha256($result.payload), ekCorrupt, "GC plan checksum mismatch")
   canonical(bytes, result.encodeGcPlan)
 
-proc applyGc*(repo: Repository; plan: GcPlan): int64 =
+proc applyGc*(repo: Repository; plan: GcPlan; stats: var GcIoStats): int64 =
   ## Recompute the complete plan under the writer lock before unlinking.
   ## Return actual packet bytes reclaimed; an interruption requires replanning.
+  stats = GcIoStats()
   withRepoLock(repo.root, lmExclusive):
-    let expected = planGcUnlocked(repo)
+    var sweep: seq[VerifiedGarbagePacket]
+    let expected = planGcUnlocked(repo, sweep, captureSweep = true)
     require(plan.encodeGcPlan == expected.encodeGcPlan, ekConflict,
             "GC plan is stale, edited, or belongs to another repository")
-    for garbage in plan.garbage:
-      for index in 0..<repo.config.geometry.total:
-        let path = repo.packetPath(garbage.id, index)
-        if existsAny(path):
-          let size = readBounded(path, HeaderBytes + MaxObjectBytes).len
-          removeDurable(path)
-          result += int64(size)
-          crashPoint("gc-packet")
+    # Exact content was already read and hashed while holding the writer lock.
+    # Recheck bounded regular-file metadata for the verified packet positions;
+    # do not read the same payload a third time. The local lock excludes Cairn
+    # writers; concurrent hostile modifications remain outside its threat model.
+    for packet in sweep:
+      let path = repo.packetPath(packet.id, packet.index)
+      let size = boundedRegularSize(path, HeaderBytes + MaxObjectBytes)
+      require(size == packet.bytes, ekConflict, "GC packet size changed after preflight")
+      inc stats.sweepPacketChecks
+      removeDurable(path)
+      result += size
+      crashPoint("gc-packet")
+
+proc applyGc*(repo: Repository; plan: GcPlan): int64 =
+  var stats: GcIoStats
+  repo.applyGc(plan, stats)
 
 proc forgetSnapshot*(repo: Repository; label: string) =
   withRepoLock(repo.root, lmExclusive):
