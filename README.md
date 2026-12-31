@@ -159,6 +159,7 @@ not inside this source kit.
 - [Architecture and state transitions](docs/architecture.md)
 - [Byte-level format specification](docs/format.md)
 - [Recovery algorithms and guarantees](docs/recovery.md)
+- [Recovery media selection lower bounds](docs/recovery-media-bounds.md)
 - [Operator workflows](docs/operations.md)
 - [Developer guide](docs/development.md)
 - [Verification and regression ledger](docs/testing.md), [observed bugs](docs/bugs.md)
