@@ -48,6 +48,11 @@ proc maskCost(mask: uint64; costs: seq[int64]): int64 =
 
 proc cheapestBound(constraints: seq[Constraint]; selected, remaining: uint64;
                    order: seq[int]; costs: seq[int64]): int64 =
+  # Each individual minimum is admissible. If the remaining media masks
+  # are disjoint, their respective selected costs cannot overlap, so a
+  # greedy disjoint packing provides a second, additive lower bound.
+  var packedMask = 0'u64
+  var packedCost = 0'i64
   for constraint in constraints:
     var deficit = constraint.required - countSetBits(constraint.mask and selected)
     if deficit <= 0: continue
@@ -59,6 +64,11 @@ proc cheapestBound(constraints: seq[Constraint]; selected, remaining: uint64;
         if deficit == 0: break
     if deficit > 0: return high(int64)
     result = max(result, cost)
+    let candidateMask = remaining and constraint.mask
+    if cost > 0 and (candidateMask and packedMask) == 0:
+      packedMask = packedMask or candidateMask
+      packedCost += cost
+  result = max(result, packedCost)
 
 proc planRecovery*(report: DamageReport; costs: seq[int64]; maxStates = 1_000_000): RecoveryPlan =
   ## Return a feasible media set and a separately stated optimality result.
