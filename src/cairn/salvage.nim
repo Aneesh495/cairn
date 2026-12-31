@@ -52,7 +52,7 @@ proc salvage*(repo: Repository; label, destination: string): SalvageResult =
       var complete = true
       let fileKey = sha256(entry.path)
       let fragmentRoot = "fragments/" & fileKey
-      ensureDirectory(managedPath(stage, fragmentRoot))
+      var fragmentRootCreated = false
       for chunk in entry.chunks:
         var range = %*{"offset": offset, "length": chunk.length, "id": chunk.id,
           "fragment": "", "error": ""}
@@ -68,6 +68,9 @@ proc salvage*(repo: Repository; label, destination: string): SalvageResult =
         if readable:
           # Destination failures must escape the recovery classification path.
           # Otherwise ENOSPC/EFBIG would masquerade as missing source content.
+          if not fragmentRootCreated:
+            ensureDirectory(managedPath(stage, fragmentRoot))
+            fragmentRootCreated = true
           let fragment = fragmentRoot & "/" & $offset & ".part"
           writeAtomic(managedPath(stage, fragment), bytes)
           range["fragment"] = %fragment
@@ -90,7 +93,8 @@ proc salvage*(repo: Repository; label, destination: string): SalvageResult =
         for range in node["ranges"]:
           removeDurable(managedPath(stage, range["fragment"].getStr))
           range["fragment"] = %""
-        removeDir(managedPath(stage, fragmentRoot))
+        if fragmentRootCreated:
+          removeDir(managedPath(stage, fragmentRoot))
         node["state"] = %"complete"
         node["complete_path"] = %relative
         inc result.completeFiles
