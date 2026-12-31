@@ -1,5 +1,5 @@
 import std/[unittest, os]
-import cairn/[gc, repository, store, capsule, errors, references, backup, restore, prng]
+import cairn/[gc, repository, store, capsule, errors, references, backup, restore, prng, erasure]
 import support
 
 suite "fail-closed archive garbage collection":
