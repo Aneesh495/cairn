@@ -33,6 +33,25 @@ They are kernel measurements only.
 
 ## End-to-end measurement
 
+Run the deterministic local filesystem benchmark:
+
+```sh
+make archive-bench
+make archive-bench-smoke
+```
+
+The native benchmark uses a fresh temporary repository for each trial with a
+seeded binary file, an identical duplicate, repeated text and an empty file.
+Each trial separately times a first snapshot, a second snapshot of identical
+bytes, and restoration of the latter. The normal archive API integrity checks
+and flushes remain inside each timed phase. Exact file-byte comparison and
+cross-phase accounting checks run after timing. Every raw measured nanosecond
+count is emitted with logical bytes, actual data packet writes/reuses and
+archive file lengths; the latter are not allocated filesystem blocks.
+The smoke variant runs one smaller fixture in native Linux and macOS CI.
+No throughput threshold is asserted, and all storage uses the temporary
+filesystem with uncontrolled OS caching.
+
 For an application workload, retain the dataset generator and seed, file-size
 distribution, duplicate content, source byte count, geometry, chunk configuration,
 filesystem, storage device, compiler flags, and every raw repetition.

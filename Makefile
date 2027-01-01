@@ -1,7 +1,7 @@
 NIM ?= tools/nim
 NIMFLAGS ?=
 
-.PHONY: all build test test-release campaign verify clean demo bench check acceptance verify-evidence replay-evidence bootstrap
+.PHONY: all build test test-release campaign verify clean demo bench archive-bench archive-bench-smoke check acceptance verify-evidence replay-evidence bootstrap
 all: build
 
 build:
@@ -47,6 +47,16 @@ demo: build
 
 bench: build
 	$(NIM) c -r --nimcache:build/nimcache/bench --hints:off -d:release -o:build/bench bench/bench.nim
+
+archive-bench: build
+	$(NIM) c --nimcache:build/nimcache/archive-bench --hints:off -d:release -o:build/archive-bench bench/archive_bench.nim
+	./build/archive-bench
+
+archive-bench-smoke: build
+	@mkdir -p build/evidence
+	$(NIM) c --nimcache:build/nimcache/archive-bench --hints:off -d:release -o:build/archive-bench bench/archive_bench.nim
+	./build/archive-bench --smoke > build/evidence/archive-bench-smoke.json
+	@cat build/evidence/archive-bench-smoke.json
 
 clean:
 	rm -rf bin build nimcache
