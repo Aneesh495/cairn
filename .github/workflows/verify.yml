@@ -39,6 +39,10 @@ jobs:
         run: |
           mkdir -p .runtime
           ./bin/cairn demo .runtime/ci-demo
+      - name: Smoke-test real filesystem acquisition and restore measurements
+        env:
+          CAIRN_OFFLINE: '1'
+        run: make archive-bench-smoke
       - name: Verify reproducible detached recovery source kit
         env:
           CAIRN_OFFLINE: '1'
