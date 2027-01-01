@@ -1,7 +1,7 @@
 ## Real local-file archive acquisition and restore benchmark.
 ## No private data, device changes, or claim of uncached hardware throughput.
 import std/[json, monotimes, times, os, tempfiles, strutils]
-import cairn/[backup, repository, restore, prng, fsmeta]
+import cairn/[backup, repository, restore, prng]
 
 proc elapsed(start: MonoTime): int64 =
   (getMonoTime() - start).inNanoseconds
